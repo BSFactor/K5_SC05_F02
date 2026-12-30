@@ -1,0 +1,189 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>F02 layout mockups (throwaway)</title>
+<style>
+body{font:14px/1.45 system-ui,sans-serif;margin:0;background:#f5f6f8;color:#1c2330}
+header{background:#1c2330;color:#fff;padding:10px 20px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header small{margin-left:auto;opacity:.7}
+button,select{font:inherit;padding:6px 12px;border-radius:7px;border:1px solid #c5ccd8;background:#fff;color:#1c2330;cursor:pointer}
+button.main{background:#2559d6;border-color:#2559d6;color:#fff}
+header button{background:#39435a;border:0;color:#fff}
+header button.on{background:#fff;color:#1c2330}
+main{padding:20px;max-width:1380px;margin:auto}
+h2{margin:0 0 10px;font-size:18px}
+.card{background:#fff;border:1px solid #e1e5ed;border-radius:12px;padding:16px;margin-bottom:14px;overflow-x:auto}
+.row{display:flex;gap:14px;align-items:flex-start}
+.bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.grow{flex:1;min-width:0}.side{width:310px;flex:none}
+table{border-collapse:collapse;font-size:12px}
+th,td{border:1px solid #e1e5ed;padding:3px 5px;text-align:center;min-width:36px;white-space:nowrap}
+td[data-a]{cursor:pointer}
+.double_booking,.understaffed{background:#ff9c9c}.short_rest{background:#ffd28a}.on_leave{background:#d3b4ff}
+.pick{outline:3px solid #2559d6;outline-offset:-3px}
+.item{border:1px solid #e1e5ed;border-radius:9px;padding:8px 10px;margin-bottom:7px;cursor:pointer}
+.item.on{border-color:#2559d6;background:#eef3ff}
+.item button{margin:6px 6px 0 0}
+.tag{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.muted{color:#667085}.ok{color:#137a3f;font-weight:600}
+.big{font-size:20px;padding:16px 26px}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
+.day{border:1px solid #e1e5ed;border-radius:9px;padding:8px;text-align:center}
+.chip{display:block;border-radius:5px;margin-top:4px;background:#e3f4e8;font-size:12px}.chip.understaffed{background:#ff9c9c}
+.steps span{padding:6px 14px;border-radius:20px;background:#e8ebf1}.steps span.on{background:#2559d6;color:#fff}
+.drop{border:2px dashed #c5ccd8;border-radius:12px;padding:40px;text-align:center}
+</style>
+<header id="head"></header>
+<main id="app"></main>
+<script>
+const CYCLE=['S','S','C','C','Đ','Đ','',''], HOURS={S:[7,14],C:[14,21],'Đ':[21,31]}, SHIFTS=['S','C','Đ'], NEED=4, MIN_REST=11;
+const DAYS=[...Array(14)].map((_,i)=>{const d=new Date(2027,0,4+i);return ['Su','Mo','Tu','We','Th','Fr','Sa'][d.getDay()]+' '+String(d.getDate()).padStart(2,'0')+'/01'});
+const NAMES=[...Array(16)].map((_,i)=>'Nurse '+String(i+1).padStart(2,'0'));
+const key=(n,d)=>n+','+d;
+const clean=()=>({grid:NAMES.map((_,n)=>DAYS.map((_,d)=>CYCLE[(n+d)%8]?[CYCLE[(n+d)%8]]:[])),leave:new Set()});
+function messy(){const s=clean();s.grid[2][0]=['S','C'];s.grid[3][3]=['S'];s.grid[2][10]=[];s.leave.add(key(0,8));return s}
+const cover=(s,d,c)=>s.grid.filter((r,n)=>r[d].includes(c)&&!s.leave.has(key(n,d))).length;
+
+function restGaps(s,n){
+  let end=null;const out=[];
+  s.grid[n].forEach((codes,d)=>{
+    if(!codes.length)return;
+    const first=[...codes].sort((a,b)=>HOURS[a][0]-HOURS[b][0])[0], start=HOURS[first][0]+24*d;
+    if(end!==null&&start-end<MIN_REST)out.push({d,c:first,rest:start-end});
+    end=Math.max(end??0,...codes.map(c=>HOURS[c][1]+24*d));
+  });
+  return out;
+}
+function problems(s){
+  const out=[];
+  s.grid.forEach((row,n)=>{
+    row.forEach((codes,d)=>{
+      if(codes.length>1)out.push({type:'double_booking',n,d,text:`${NAMES[n]} is booked for ${codes.join(' and ')}`});
+      if(codes.length&&s.leave.has(key(n,d)))out.push({type:'on_leave',n,d,c:codes[0],text:`${NAMES[n]} is on leave but rostered for ${codes.join('+')}`});
+    });
+    restGaps(s,n).forEach(g=>out.push({type:'short_rest',n,d:g.d,c:g.c,text:`${NAMES[n]} has ${g.rest} h rest before ${g.c}`}));
+  });
+  DAYS.forEach((_,d)=>SHIFTS.forEach(c=>{const k=cover(s,d,c);if(k<NEED)out.push({type:'understaffed',d,c,text:`${c} shift has ${k} of ${NEED} nurses`})}));
+  return out.sort((a,b)=>a.d-b.d);
+}
+function candidates(s,d,c){
+  const ok=[],no=[];
+  NAMES.forEach((_,n)=>{
+    if(s.grid[n][d].length)return;
+    if(s.leave.has(key(n,d)))return no.push({n,why:'on leave'});
+    const before=restGaps(s,n).length;s.grid[n][d]=[c];const after=restGaps(s,n).length;s.grid[n][d]=[];
+    after>before?no.push({n,why:'would break the 11 h rest rule'}):ok.push({n,shifts:s.grid[n].flat().length});
+  });
+  return {ok:ok.sort((a,b)=>a.shifts-b.shifts),no};
+}
+
+// A plan is the set of moves that fills one shift: one person if possible, otherwise two.
+function plans(s,d,c){
+  const direct=candidates(s,d,c).ok.map(o=>({moves:[{n:o.n,to:c}],shifts:o.shifts}));
+  if(direct.length)return direct;
+  const out=[];
+  s.grid.forEach((row,x)=>{
+    const a=row[d][0];
+    if(!a||a===c||row[d].length>1||s.leave.has(key(x,d)))return;
+    const before=restGaps(s,x).length;row[d]=[c];
+    if(restGaps(s,x).length<=before)candidates(s,d,a).ok.forEach(o=>out.push({moves:[{n:x,from:a,to:c},{n:o.n,to:a}],shifts:o.shifts}));
+    row[d]=[a];
+  });
+  return out.sort((p,q)=>p.shifts-q.shifts);
+}
+const applyPlan=(s,d,plan)=>plan.moves.forEach(m=>s.grid[m.n][d]=[m.to]);
+const describe=plan=>plan.moves.map(m=>m.from?`${NAMES[m.n]} moves from ${m.from} to ${m.to}`:`${NAMES[m.n]} comes in for ${m.to}`).join(', ');
+
+let ACT=[];
+const on=fn=>`data-a="${ACT.push(fn)-1}"`;
+const btn=(label,fn,cls='')=>`<button class="${cls}" ${on(fn)}>${label}</button>`;
+
+function fixes(s,p){
+  if(p.type==='double_booking')return s.grid[p.n][p.d].map(c=>btn(`Remove ${c}`,()=>s.grid[p.n][p.d]=s.grid[p.n][p.d].filter(x=>x!==c))).join('');
+  if(p.type==='short_rest')return btn(`Give ${NAMES[p.n]} the day off`,()=>s.grid[p.n][p.d]=[]);
+  if(p.type==='on_leave'&&cover(s,p.d,p.c)>=NEED)return btn(`Take ${NAMES[p.n]} off this shift`,()=>s.grid[p.n][p.d]=[]);
+  const options=plans(s,p.d,p.c).slice(0,2);
+  if(!options.length)return '<div class="muted">Nobody can cover this without breaking a rule.</div>';
+  return options.map(o=>btn(describe(o),()=>{if(p.type==='on_leave')s.grid[p.n][p.d]=[];applyPlan(s,p.d,o)})).join('');
+}
+function table(s,sel,click){
+  const colour={};problems(s).forEach(p=>{if(p.n!==undefined)colour[key(p.n,p.d)]=p.type});
+  const cell=(cls,text,target,picked)=>`<td class="${cls} ${picked?'pick':''}" ${click?on(()=>click(target)):''}>${text}</td>`;
+  return `<table><tr><th></th>${DAYS.map(d=>`<th>${d}</th>`).join('')}</tr>`
+    +s.grid.map((row,n)=>`<tr><td>${NAMES[n]}</td>${row.map((codes,d)=>cell(colour[key(n,d)]||'',codes.join('+')||(s.leave.has(key(n,d))?'leave':''),{n,d},sel&&sel.n===n&&sel.d===d)).join('')}</tr>`).join('')
+    +SHIFTS.map(c=>`<tr><th>${c} staff</th>${DAYS.map((_,d)=>{const k=cover(s,d,c);return cell(k<NEED?'understaffed':'',`${k}/${NEED}`,{d,c},sel&&sel.n===undefined&&sel.d===d&&sel.c===c)}).join('')}</tr>`).join('')+'</table>';
+}
+const tag=p=>`<span class="tag ${p.type}"></span>`;
+const pickers=(v)=>`<select id="who">${NAMES.map((x,i)=>`<option value="${i}" ${i===v.who?'selected':''}>${x}</option>`).join('')}</select> <select id="when">${DAYS.map((x,i)=>`<option value="${i}" ${i===v.when?'selected':''}>${x}</option>`).join('')}</select>`;
+const readPickers=v=>{v.who=+document.getElementById('who').value;v.when=+document.getElementById('when').value};
+
+const fresh={
+  a:()=>({s:messy(),sel:null,who:1,when:1,sick:false,note:''}),
+  b:()=>({s:messy(),step:0}),
+  c:()=>({s:messy(),tab:'today',sick:false,who:1,when:1,asked:false,note:''})
+};
+const V={a:fresh.a(),b:fresh.b(),c:fresh.c()};
+let now=['a','b','c'].includes(location.hash[1])?location.hash[1]:'a';
+
+const screens={
+  a(v){
+    const list=problems(v.s), same=(p,t)=>t&&p.d===t.d&&(t.n!==undefined?p.n===t.n:p.n===undefined&&p.c===t.c);
+    const open=list.find(p=>same(p,v.sel))||list[0];
+    return `<div class="bar"><h2 class="grow">Ward roster, 04/01 to 17/01</h2>
+      ${btn('Upload Excel',()=>v.note='Mockup only. This would open a file.')}
+      ${btn('Generate roster',()=>{v.s=clean();v.note='Built a new roster with no problems (faked here).'},'main')}
+      ${btn('Nurse called in sick',()=>v.sick=!v.sick)}
+      ${btn('Export Excel',()=>v.note='Mockup only. This would download the file.')}</div>
+      ${v.sick?`<div class="card">Who and when? ${pickers(v)} ${btn('Mark as sick',()=>{readPickers(v);v.s.leave.add(key(v.who,v.when));v.sel={n:v.who,d:v.when};v.sick=false},'main')}</div>`:''}
+      ${v.note?`<p class="muted">${v.note}</p>`:''}
+      <div class="row"><div class="card grow">${table(v.s,open,t=>v.sel=t)}</div>
+      <div class="card side"><h2>${list.length?`${list.length} problems`:'<span class="ok">No problems</span>'}</h2>
+      ${list.map(p=>`<div class="item ${p===open?'on':''}" ${on(()=>v.sel=p)}>${tag(p)}<b>${DAYS[p.d]}</b><br>${p.text}${p===open?`<br>${fixes(v.s,p)}`:''}</div>`).join('')}</div></div>`;
+  },
+  b(v){
+    const names=['1 Load','2 Rules','3 Check','4 Fix','5 Export'], list=problems(v.s);
+    const body=[
+      ()=>`<div class="drop">Drop your roster workbook here<br><br>${btn('Use the sample ward',()=>v.step=1,'main')}</div>`,
+      ()=>`<h2>Are these rules right?</h2><table><tr><th>Shift</th><th>Hours</th><th>Nurses needed</th></tr><tr><td>S</td><td>07:00 to 14:00</td><td>4</td></tr><tr><td>C</td><td>14:00 to 21:00</td><td>4</td></tr><tr><td>Đ</td><td>21:00 to 07:00</td><td>4</td></tr></table><p>Minimum rest between shifts: <b>11 hours</b></p>`,
+      ()=>`<h2>${list.length} problems found</h2>${table(v.s)}`,
+      ()=>list.length?`<h2>${list.length} left to fix</h2><div class="item on">${tag(list[0])}<b>${DAYS[list[0].d]}</b><br>${list[0].text}<br>${fixes(v.s,list[0])}</div>`:'<h2 class="ok">Everything is fixed</h2>',
+      ()=>`<h2>${list.length?`Still ${list.length} problems`:'<span class="ok">Ready to publish</span>'}</h2>${table(v.s)}<p>${btn('Download Excel',()=>{},'main')}</p>`
+    ][v.step]();
+    return `<div class="bar steps">${names.map((x,i)=>`<span class="${i===v.step?'on':''}">${x}</span>`).join('')}</div><div class="card">${body}</div>
+      <div class="bar">${v.step?btn('Back',()=>v.step--):''}${v.step<4?btn('Next',()=>v.step++,'main'):''}</div>`;
+  },
+  c(v){
+    const list=problems(v.s);
+    let sick='';
+    if(v.sick){
+      sick=`<div class="card"><h2>Who is away?</h2>${pickers(v)} ${btn('Find cover',()=>{readPickers(v);v.asked=true;v.note=''},'main')}`;
+      if(v.asked){
+        const shift=v.s.grid[v.who][v.when][0];
+        if(!shift)sick+=`<p>${NAMES[v.who]} has no shift on ${DAYS[v.when]}. Nothing to cover.</p>`;
+        else{
+          const found=plans(v.s,v.when,shift).slice(0,3), rejected=candidates(v.s,v.when,shift).no.filter(o=>o.n!==v.who);
+          sick+=`<h2 style="margin-top:16px">${shift} shift on ${DAYS[v.when]} needs cover</h2>`
+            +found.map((o,i)=>`<div class="item ${i?'':'on'}"><b>${describe(o)}</b> ${i?'':'(suggested)'}<br><span class="muted">${o.moves.length===1?'1 person changes':'2 people change'}. Rest rule holds.</span><br>${btn('Choose',()=>{v.s.leave.add(key(v.who,v.when));v.s.grid[v.who][v.when]=[];applyPlan(v.s,v.when,o);v.note=`Done. ${describe(o)}.`;v.sick=v.asked=false},i?'':'main')}</div>`).join('')
+            +(found.length?'':'<p>Nobody can cover this without breaking a rule.</p>')
+            +`<p class="muted">Off that day but cannot take it directly: ${rejected.map(o=>`${NAMES[o.n]} (${o.why})`).join(', ')||'none'}</p>`;
+        }
+      }
+      sick+='</div>';
+    }
+    const today=`<p>${btn('Someone called in sick',()=>{v.sick=true;v.asked=false},'main big')}</p>${v.note?`<p class="ok">${v.note}</p>`:''}${sick}
+      <div class="card"><h2>Next two weeks</h2><div class="days">${DAYS.map((d,i)=>`<div class="day"><b>${d}</b>${SHIFTS.map(c=>{const k=cover(v.s,i,c);return `<span class="chip ${k<NEED?'understaffed':''}">${c} ${k}/${NEED}</span>`}).join('')}</div>`).join('')}</div></div>
+      <div class="card"><h2>Needs attention (${list.length})</h2>${list.map(p=>`<div class="item">${tag(p)}<b>${DAYS[p.d]}</b> ${p.text}<br>${fixes(v.s,p)}</div>`).join('')||'<span class="ok">Nothing</span>'}</div>`;
+    return `<div class="bar">${btn('Today',()=>v.tab='today',v.tab==='today'?'main':'')}${btn('Full roster',()=>v.tab='all',v.tab==='all'?'main':'')}</div>${v.tab==='today'?today:`<div class="card">${table(v.s)}</div>`}`;
+  }
+};
+
+function render(){
+  ACT=[];
+  const tabs={a:'A. One screen',b:'B. Step by step',c:'C. Sick call first'};
+  document.getElementById('head').innerHTML=Object.entries(tabs).map(([k,t])=>btn(t,()=>{now=k;location.hash=k},k===now?'on':'')).join('')
+    +btn('Reset',()=>V[now]=fresh[now]())+'<small>Throwaway mockup. Invented data. Keys 1, 2, 3.</small>';
+  document.getElementById('app').innerHTML=screens[now](V[now]);
+}
+document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(el){ACT[el.dataset.a]();render()}});
+document.addEventListener('keydown',e=>{const k={1:'a',2:'b',3:'c'}[e.key];if(k&&e.target.tagName!=='SELECT'){now=k;location.hash=k;render()}});
+render();
+</script>
