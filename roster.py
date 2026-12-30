@@ -35,6 +35,7 @@ class Violation:
     nurse: str | None
     shift: str | None
     detail: str
+    rest_hours: float | None = None  # short_rest only; negative means overlap
 
 
 def coverage(roster: Roster) -> dict[tuple[str, date], int]:
@@ -75,7 +76,7 @@ def check(roster: Roster) -> list[Violation]:
                         if rest >= 0
                         else f"{first_code} starts before the previous shift ends"
                     )
-                    found.append(Violation("short_rest", day, nurse, first_code, detail))
+                    found.append(Violation("short_rest", day, nurse, first_code, detail, rest))
             latest_end = max(end for _, end, _ in spans)
             busy_until = latest_end if busy_until is None else max(busy_until, latest_end)
 

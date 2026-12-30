@@ -12,7 +12,7 @@ SHIFTS = (
 )
 CYCLE = ("S", "S", "C", "C", "Đ", "Đ", None, None)
 DAYS = tuple(date(2027, 1, 4) + timedelta(days=i) for i in range(14))
-NURSES = tuple(f"Nurse {i:02}" for i in range(1, 25))
+NURSES = tuple(f"ĐD {i:02}" for i in range(1, 25))
 
 
 def clean_roster() -> Roster:
@@ -29,8 +29,8 @@ def clean_roster() -> Roster:
 def planted_roster() -> Roster:
     clean = clean_roster()
     assigned = dict(clean.assigned)
-    assigned["Nurse 03", DAYS[0]] = ("S", "C")  # double booking
-    assigned["Nurse 04", DAYS[3]] = ("S",)  # morning straight after a night
-    del assigned["Nurse 03", DAYS[10]]  # leaves a night shift one short
-    leave = frozenset({("Nurse 01", DAYS[8])})  # still rostered that morning
+    assigned["ĐD 03", DAYS[0]] = ("S", "C")  # double booking
+    assigned["ĐD 04", DAYS[3]] = ("S",)  # morning straight after a night
+    del assigned["ĐD 03", DAYS[10]]  # leaves a night shift one short
+    leave = frozenset({("ĐD 01", DAYS[8])})  # still rostered that morning
     return replace(clean, assigned=assigned, leave=leave)

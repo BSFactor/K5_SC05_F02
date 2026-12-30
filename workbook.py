@@ -10,7 +10,11 @@ from openpyxl.utils import get_column_letter
 
 from roster import Roster, Shift
 
-MIN_REST = "Minimum rest hours"
+ROSTER = "Lịch trực"
+SHIFTS = "Ca trực"
+LEAVE = "Nghỉ phép"
+RULES = "Quy định"
+MIN_REST = "Số giờ nghỉ tối thiểu"
 
 
 class RosterError(ValueError):
@@ -31,7 +35,7 @@ def _date(value, where: str) -> date:
             return datetime.strptime(_text(value), pattern).date()
         except ValueError:
             pass
-    raise RosterError(f"{where}: '{_text(value)}' is not a date. Use dd/mm/yyyy.")
+    raise RosterError(f"{where}: '{_text(value)}' không phải là ngày hợp lệ. Hãy nhập theo mẫu 31/12/2026.")
 
 
 def _time(value, where: str) -> time:
@@ -42,7 +46,7 @@ def _time(value, where: str) -> time:
     try:
         return datetime.strptime(_text(value), "%H:%M").time()
     except ValueError:
-        raise RosterError(f"{where}: '{_text(value)}' is not a time. Use hh:mm.") from None
+        raise RosterError(f"{where}: '{_text(value)}' không phải là giờ hợp lệ. Hãy nhập theo mẫu 07:30.") from None
 
 
 def _number(value, where: str, whole: bool = False) -> float:
@@ -51,16 +55,20 @@ def _number(value, where: str, whole: bool = False) -> float:
     except (TypeError, ValueError):
         number = -1
     if not 0 <= number < 1000 or (whole and number != int(number)):
-        kind = "a whole number" if whole else "a number"
-        raise RosterError(f"{where}: '{_text(value)}' is not {kind} of 0 or more.")
+        kind = "số nguyên" if whole else "số"
+        raise RosterError(f"{where}: '{_text(value)}' không hợp lệ. Hãy nhập {kind} từ 0 đến dưới 1000.")
     return int(number) if whole else number
+
+
+def _sheet(book, name: str):
+    if name not in book.sheetnames:
+        raise RosterError(f"Thiếu trang tính '{name}'.")
+    return book[name]
 
 
 def _rows(book, name: str, width: int):
     """Yield (row number, values) for the non-blank rows under the header."""
-    if name not in book.sheetnames:
-        raise RosterError(f"The '{name}' sheet is missing.")
-    for number, row in enumerate(book[name].iter_rows(min_row=2, values_only=True), start=2):
+    for number, row in enumerate(_sheet(book, name).iter_rows(min_row=2, values_only=True), start=2):
         values = (list(row) + [None] * width)[:width]
         if any(_text(v) for v in values):
             yield number, values
@@ -70,47 +78,50 @@ def read_workbook(source) -> Roster:
     try:
         book = load_workbook(source, data_only=True)
     except Exception as error:  # openpyxl raises many unrelated types for a bad file
-        raise RosterError("This file could not be opened as an .xlsx workbook.") from error
+        raise RosterError("Không thể mở tệp này. Hãy chọn tệp Excel có định dạng .xlsx.") from error
 
     shifts = {}
-    for n, (code, start, end, required) in _rows(book, "Shifts", 4):
+    for n, (code, start, end, required) in _rows(book, SHIFTS, 4):
         code = _text(code).upper()
         if not code or re.search(r"[+,/\s]", code):
-            raise RosterError(f"Shifts!A{n}: a shift code cannot be empty or contain spaces, '+', ',' or '/'.")
+            raise RosterError(f"{SHIFTS}!A{n}: Mã ca không được để trống hoặc chứa khoảng trắng, '+', ',' hay '/'.")
         if code in shifts:
-            raise RosterError(f"Shifts!A{n}: shift '{code}' is listed twice.")
+            raise RosterError(f"{SHIFTS}!A{n}: Mã ca '{code}' bị trùng.")
         shifts[code] = Shift(
-            code, _time(start, f"Shifts!B{n}"), _time(end, f"Shifts!C{n}"), _number(required, f"Shifts!D{n}", whole=True)
+            code,
+            _time(start, f"{SHIFTS}!B{n}"),
+            _time(end, f"{SHIFTS}!C{n}"),
+            _number(required, f"{SHIFTS}!D{n}", whole=True),
         )
     if not shifts:
-        raise RosterError("The 'Shifts' sheet has no shifts.")
+        raise RosterError(f"{SHIFTS}!A2: Chưa có ca trực. Hãy nhập ít nhất một ca.")
 
-    if "Roster" not in book.sheetnames:
-        raise RosterError("The 'Roster' sheet is missing.")
-    grid = list(book["Roster"].iter_rows(values_only=True))
+    grid = list(_sheet(book, ROSTER).iter_rows(values_only=True))
     header = grid[0] if grid else ()
     columns = {}
     for index, value in enumerate(header[1:], start=1):
         letter = get_column_letter(index + 1)
         if not _text(value):
             if any(_text(row[index]) for row in grid[1:]):
-                raise RosterError(f"Roster!{letter}1: this column has shifts but no date.")
+                raise RosterError(f"{ROSTER}!{letter}1: Cột này có ca trực nhưng thiếu ngày.")
             continue
-        day = _date(value, f"Roster!{letter}1")
+        day = _date(value, f"{ROSTER}!{letter}1")
         if day in columns:
-            raise RosterError(f"Roster!{letter}1: {day:%d/%m/%Y} appears in two columns.")
+            raise RosterError(f"{ROSTER}!{letter}1: Ngày {day:%d/%m/%Y} xuất hiện ở hai cột.")
         columns[day] = index
     if not columns:
-        raise RosterError("The 'Roster' sheet needs dates in row 1, starting in column B.")
+        raise RosterError(f"{ROSTER}!B1: Hãy nhập ngày ở hàng 1, bắt đầu từ cột B.")
     if (max(columns) - min(columns)).days >= 365:
-        raise RosterError("The 'Roster' sheet covers a year or more. Check the dates in row 1.")
+        first = get_column_letter(columns[min(columns)] + 1)
+        last = get_column_letter(columns[max(columns)] + 1)
+        raise RosterError(f"{ROSTER}!{first}1 và {last}1: Hai ngày cách nhau từ 365 ngày trở lên.")
 
     nurses, assigned = [], {}
     for n, row in enumerate(grid[1:], start=2):
         name = _text(row[0])
         if not name:
             if any(_text(v) for v in row[1:]):
-                raise RosterError(f"Roster!A{n}: this row has shifts but no nurse name.")
+                raise RosterError(f"{ROSTER}!A{n}: Hàng này có ca trực nhưng thiếu tên điều dưỡng.")
             continue
         if name not in nurses:
             nurses.append(name)
@@ -118,23 +129,23 @@ def read_workbook(source) -> Roster:
             codes = [c for c in re.split(r"[+,/\s]+", _text(row[index]).upper()) if c]
             for code in codes:
                 if code not in shifts:
-                    cell = f"Roster!{get_column_letter(index + 1)}{n}"
-                    raise RosterError(f"{cell}: '{code}' is not a shift code on the 'Shifts' sheet.")
+                    cell = f"{ROSTER}!{get_column_letter(index + 1)}{n}"
+                    raise RosterError(f"{cell}: Không tìm thấy mã ca '{code}' trong trang tính '{SHIFTS}'.")
             if codes:
                 # A nurse listed on two rows collects both, so it shows as a double booking.
                 assigned[name, day] = assigned.get((name, day), ()) + tuple(codes)
     if not nurses:
-        raise RosterError("The 'Roster' sheet has no nurses.")
+        raise RosterError(f"{ROSTER}!A2: Chưa có điều dưỡng. Hãy nhập ít nhất một tên.")
 
     leave = set()
-    for n, (name, day) in _rows(book, "Leave", 2):
+    for n, (name, day) in _rows(book, LEAVE, 2):
         if _text(name) not in nurses:
-            raise RosterError(f"Leave!A{n}: '{_text(name)}' is not on the 'Roster' sheet.")
-        leave.add((_text(name), _date(day, f"Leave!B{n}")))
+            raise RosterError(f"{LEAVE}!A{n}: Không tìm thấy '{_text(name)}' trong trang tính '{ROSTER}'.")
+        leave.add((_text(name), _date(day, f"{LEAVE}!B{n}")))
 
-    rules = {_text(key): (n, value) for n, (key, value) in _rows(book, "Rules", 2)}
+    rules = {_text(key): (n, value) for n, (key, value) in _rows(book, RULES, 2)}
     if MIN_REST not in rules:
-        raise RosterError(f"The 'Rules' sheet needs a row named '{MIN_REST}'.")
+        raise RosterError(f"{RULES}!A2: Hãy thêm dòng '{MIN_REST}'.")
     n, value = rules[MIN_REST]
 
     return Roster(
@@ -143,7 +154,7 @@ def read_workbook(source) -> Roster:
         tuple(shifts.values()),
         assigned,
         frozenset(leave),
-        _number(value, f"Rules!B{n}"),
+        _number(value, f"{RULES}!B{n}"),
     )
 
 
@@ -151,8 +162,8 @@ def write_workbook(roster: Roster) -> bytes:
     book = Workbook()
 
     grid = book.active
-    grid.title = "Roster"
-    grid.append(["Nurse", *roster.days])
+    grid.title = ROSTER
+    grid.append(["Điều dưỡng", *roster.days])
     for nurse in roster.nurses:
         grid.append([nurse, *("+".join(roster.assigned.get((nurse, day), ())) or None for day in roster.days)])
     grid.freeze_panes = "B2"
@@ -161,23 +172,24 @@ def write_workbook(roster: Roster) -> bytes:
         grid.column_dimensions[get_column_letter(index)].width = 11
         grid.cell(1, index).number_format = "dd/mm/yyyy"
 
-    shifts = book.create_sheet("Shifts")
-    shifts.append(["Code", "Start", "End", "Nurses needed"])
+    shifts = book.create_sheet(SHIFTS)
+    shifts.append(["Mã ca", "Bắt đầu", "Kết thúc", "Số người cần"])
+    shifts.column_dimensions["D"].width = 16
     for shift in roster.shifts:
         shifts.append([shift.code, shift.start, shift.end, shift.required])
 
-    leave = book.create_sheet("Leave")
-    leave.append(["Nurse", "Date"])
+    leave = book.create_sheet(LEAVE)
+    leave.append(["Điều dưỡng", "Ngày"])
     for nurse, day in sorted(roster.leave, key=lambda item: (item[1], item[0])):
         leave.append([nurse, day])
         leave.cell(leave.max_row, 2).number_format = "dd/mm/yyyy"
     leave.column_dimensions["A"].width = 18
     leave.column_dimensions["B"].width = 14
 
-    rules = book.create_sheet("Rules")
-    rules.append(["Setting", "Value"])
+    rules = book.create_sheet(RULES)
+    rules.append(["Thiết lập", "Giá trị"])
     rules.append([MIN_REST, roster.min_rest_hours])
-    rules.column_dimensions["A"].width = 22
+    rules.column_dimensions["A"].width = 26
 
     buffer = io.BytesIO()
     book.save(buffer)

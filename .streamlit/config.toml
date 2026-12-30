@@ -6,3 +6,10 @@ toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#2559d6"
+backgroundColor = "#f5f6f8"
+secondaryBackgroundColor = "#eef1f6"
+textColor = "#1c2330"
