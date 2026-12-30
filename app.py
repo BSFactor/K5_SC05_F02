@@ -65,7 +65,13 @@ with st.sidebar:
     st.caption("Add a row when a nurse calls in sick.")
     listed = sorted(roster.leave, key=lambda item: (item[1], item[0]))
     edited = st.data_editor(
-        pd.DataFrame({"Nurse": [n for n, _ in listed], "Date": [d for _, d in listed]}, columns=["Nurse", "Date"]),
+        # Explicit types: with no leave, an untyped empty column is read as numbers and the editor refuses it.
+        pd.DataFrame(
+            {
+                "Nurse": pd.Series([n for n, _ in listed], dtype="str"),
+                "Date": pd.Series([d for _, d in listed], dtype="date32[pyarrow]"),
+            }
+        ),
         column_config={
             "Nurse": st.column_config.SelectboxColumn(options=list(roster.nurses), required=True),
             "Date": st.column_config.DateColumn(format="DD/MM/YYYY", required=True),
