@@ -1,0 +1,13 @@
+# Local tool setup (copied pstack skills)
+.claude/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local secrets
+.env
+
+# Topic research, kept local
+vinmec-feasibility/
