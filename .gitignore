@@ -11,3 +11,4 @@ __pycache__/
 
 # Topic research, kept local
 vinmec-feasibility/
+.pytest_cache/
